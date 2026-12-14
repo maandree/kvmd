@@ -1,0 +1,33 @@
+Bugs:
+	LEDs take some attempts before they start behaving correctly.
+
+Important:
+	Add daemonisation.
+	Add man page.
+	Add configuration support.
+	Add reexec support.
+	Add support for adding devices online.
+	Add support for EV_ABS.
+	Defer grab until all keys are released.
+	Suppress SYN_REPORT being send without any other event in front of it.
+
+Fairly important:
+	Add support for multi-touch.
+	Add support for force-feedback.
+	Accumulate EV_REL events that cannot be sent because client is blocking.
+	Add support for authentication.
+
+Less important:
+	Deduplicate code.
+	Add support for generic USB devices.
+	Add support for audio input devices.
+	Add support for audio output devices.
+	Add support for authorisation.
+	Add support for SYN_CONFIG (EV_SYN event).
+	Add encryption.
+
+Would be really nice, but probably difficult:
+	Add support for video output devices.
+
+Would be nice, but probably difficult:
+	Add support for video input devices.

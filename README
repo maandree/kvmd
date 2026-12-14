@@ -1,0 +1,40 @@
+NAME
+	kvmd - Software KVM-switch
+
+SYNOPSIS
+	kvmd [-c host:port] ... [-l port] [device] ...
+
+DESCRIPTION
+	kvmd creates virtual clones on the selected devices and redirects
+	all I/O from the device to it's virtual clone. Any connected
+	client will also get virtual clones of your devices. By pressing
+	the Space and the three keys of it (these excludes the extra keys
+	unique to KS106 [Korean keyboards] and JIS109 [Japanese keyboards]),
+	commonly called Left Control, Left Super and (Left) Alternative,
+	you cycle your machines devices between your machine and the
+	remote machine.
+
+	kvmd works directly with the OS kernel and the cycle-keycombine
+	is based on keycodes, not what they are mapped to in your keyboard
+	layout.
+
+OPTIONS
+	Current option-set is subject to change as development progresses.
+
+OPERAND
+	Current operand-set is subject to change as development progresses.
+
+RATIONALE
+	Today, especially very recently, it is, as it seems, impossible to
+	find a KVM-switch that is fast and reliable, and that emulates the
+	devices on machines it is inactive on, rather than just disconnect
+	it and reconnect when switching back. Additionally, between the
+	KVM-switch and the computer you may have a number of unreliable
+	components, such as USB-docking stations and USB-hubs, and even the
+	computer may be unrealiable, especailly if it is a laptop. With kvmd
+	you can plug everything, that you don't need until the OS has booted,
+	directly into a reliable computer, assuming you have it always
+	powered on when you are using any other of your devices.
+
+SEE ALSO
+	None.
