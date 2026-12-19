@@ -8,17 +8,16 @@ open_output_device(void)
 	static struct epoll_event ev;
 	struct output_device *dev;
 
-	dev = ecalloc(1u, sizeof(*dev));
-
-	dev->type = OUTPUT_DEVICE;
-	dev->client = NULL;
-	dev->local_input = NULL;
-	dev->prev = NULL;
-	dev->next = NULL;
+	dev = emalloc(sizeof(*dev));
+	*dev = OUTPUT_DEVICE_INIT;
 
 	dev->fd = open("/dev/uinput", O_RDWR);
 	if (dev->fd < 0) {
-		weprintf("open /dev/uinput O_RDWR:");
+		if (errno == ENODEV)
+			weprintf("open /dev/uinput O_RDWR: %s; %s", strerror(ENODEV),
+			         "probably unable to load kernel module 'uinput'");
+		else
+			weprintf("open /dev/uinput O_RDWR:");
 		free(dev);
 		return NULL;
 	}
@@ -41,7 +40,7 @@ register_bitset(int fd, int set, const char *setname,
                 unsigned long int bitop, const char *bitopname,
                 const unsigned long int *bitset, size_t end)
 {
-	size_t i, j, code;
+	uint16_t code;
 
 	if (!end)
 		return 0;
@@ -50,19 +49,12 @@ register_bitset(int fd, int set, const char *setname,
 		weprintf("ioctl /dev/uinput UI_SET_EVBIT %s:", setname);
 		return -1;
 	}
-	for (i = 0u; i < end; i++) {
-		if (!bitset[i])
-			continue;
-		for (j = 0u; j < BITSOF(*bitset); j++) {
-			if (!((bitset[i] >> j) & 1u))
-				continue;
-			code = i * BITSOF(*bitset) + j;
-			if (ioctl(fd, bitop, IOCTL_NUMBER(code)) < 0) {
-				weprintf("ioctl /dev/uinput %s %zu:", bitopname, code);
-				return -1;
-			}
+	FOR_EACH_BIT_BEGIN(&code, bitset, end) {
+		if (ioctl(fd, bitop, IOCTL_NUMBER(code)) < 0) {
+			weprintf("ioctl /dev/uinput %s %u:", bitopname, code);
+			return -1;
 		}
-	}
+	} FOR_EACH_BIT_END;
 
 	return 0;
 }
@@ -219,24 +211,10 @@ int
 read_output_device(struct output_device *dev)
 {
 	struct input_event ev;
-	ssize_t r;
 	int expect_more = 1;
 
-again:
-	r = read(dev->fd, &ev, sizeof(ev));
-	if (r <= 0) {
-		if (!r)
-			errno = ENODEV;
-		else if (errno == EINTR)
-			goto again;
-	fail:
-		weprintf("read /dev/uinput:");
+	if (atomic_read(dev->fd, &ev, sizeof(ev), "/dev/uinput"))
 		return -1;
-	}
-	if ((size_t)r != sizeof(ev)) {
-		errno = EBADF;
-		goto fail;
-	}
 
 	switch (ev.type) {
 	case EV_SYN:
@@ -247,11 +225,9 @@ again:
 		break;
 
 	case EV_LED:
-		if (!IS_IN_RANGE(ev.code, dev->ev_led) || !IS_SET(ev.code, dev->ev_led_have))
+		if (!SHOULD_FLIP(ev.code, dev->ev_led, ev.value))
 			return 0;
-		if ((IS_SET(ev.code, dev->ev_led_active) ^ (uint32_t)ev.value) != 1u)
-			return 0;
-		WORD_V(ev.code, dev->ev_led_active) ^= BIT_V(ev.code, dev->ev_led_active);
+		FLIP(ev.code, dev->ev_led);
 		break;
 
 	default:
@@ -270,25 +246,15 @@ again:
 int
 sync_output_device(struct output_device *dev)
 {
-	static struct input_event ev;
-	size_t i, j, code;
-	unsigned long int active;
+	struct input_event ev = {.type = EV_LED};
 	int any = 0;
 
-	ev.type = EV_LED;
-	for (i = 0u; i < dev->ev_led_end; i++) {
-		if (!dev->ev_led_active[i])
-			continue;
-		for (j = 0u; j < BITSOF(*dev->ev_led_active); j++) {
-			active = (dev->ev_led_active[i] >> j) & 1u;
-			code = i * BITSOF(*dev->ev_led_active) + j;
-			ev.code = (uint16_t)code;
-			ev.value = (int32_t)active;
-			if (output_event(dev, &ev))
-				return -1;
-		}
+	FOR_EACH_BIT_BEGIN(&ev.code, dev->ev_led_have, dev->ev_led_end) {
+		ev.value = EACH_BIT_IS_ACTIVE(dev->ev_led_active);
+		if (output_event(dev, &ev))
+			return -1;
 		any = 1;
-	}
+	} FOR_EACH_BIT_END;
 
 	if (any) {
 		ev.type = EV_SYN;
@@ -304,20 +270,30 @@ sync_output_device(struct output_device *dev)
 int
 output_event(struct output_device *dev, const struct input_event *ev)
 {
-	ssize_t r;
+	return atomic_write(dev->fd, ev, sizeof(*ev), "/dev/uinput");
+}
 
-again:
-	r = write(dev->fd, ev, sizeof(*ev));
-	if (r < 0) {
-		if (errno == EINTR)
-			goto again;
-	fail:
-		weprintf("write /dev/uinput:");
-		return -1;
+
+int
+send_led_state(const struct output_device *dev, struct client *clt)
+{
+	struct input_event ev = {.type = EV_LED};
+	int any = 0;
+
+	FOR_EACH_BIT_BEGIN(&ev.code, dev->ev_led_have, dev->ev_led_end) {
+		ev.value = EACH_BIT_IS_ACTIVE(dev->ev_led_active);
+		if (send_input_event(clt, &dev->serial_number, &ev, 1, 1))
+			return -1;
+		any = 1;
+	} FOR_EACH_BIT_END;
+
+	if (any) {
+		ev.type = EV_SYN;
+		ev.code = SYN_REPORT;
+		ev.value = 0;
+		if (send_input_event(clt, &dev->serial_number, &ev, 0, 0))
+			return -1;
 	}
-	if ((size_t)r != sizeof(*ev)) {
-		errno = EBADF;
-		goto fail;
-	}
+
 	return 0;
 }

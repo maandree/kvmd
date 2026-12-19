@@ -16,103 +16,21 @@
 #endif
 
 
+#include "bitset.h"
+#include "debug.h"
+#include "list.h"
+
+
 #define ABORT() (fprintf(stderr, "aborting at %s:%i\n", __FILE__, __LINE__), fflush(stderr), abort())
-
-#ifdef TRACING_ENABLED
-# define TRACEF(FMT, ...)\
-	(fprintf(stderr, "trace at %s:%i (%s): "FMT"\n",\
-	         __FILE__, __LINE__, __func__, __VA_ARGS__), fflush(stderr))
-# define TRACE(TEXT)\
-	(fprintf(stderr, "trace at at %s:%i (%s): %s\n",\
-	         __FILE__, __LINE__, __func__, TEXT), fflush(stderr))
-# define TRACEL()\
-	(fprintf(stderr, "trace at at %s:%i (%s)\n",\
-	         __FILE__, __LINE__, __func__), fflush(stderr))
-#else
-# define TRACEF(FMT, ...) ((void)0)
-# define TRACE(TEXT)      ((void)0)
-# define TRACEL()         ((void)0)
-#endif
-
-#define IOCTL_NUMBER(V) ((void *)(uintptr_t)(V))
-#define IOCTL_FALSE     IOCTL_NUMBER(0)
-#define IOCTL_TRUE      IOCTL_NUMBER(1)
-
 #define BITSOF(WORD) (CHAR_BIT * sizeof(WORD))
-
-#define WORD_I(WHAT, WHERE) ((WHAT) / BITSOF(*(WHERE)))
-#define BIT_I(WHAT, WHERE)  ((WHAT) % BITSOF(*(WHERE)))
-#define WORD_V(WHAT, WHERE) ((WHERE)[WORD_I(WHAT, WHERE)])
-#define BIT_V(WHAT, WHERE)  (1ul << BIT_I(WHAT, WHERE))
-
-#define IS_IN_RANGE(WHAT, WHERE) (WORD_I(WHAT, WHERE##_have) < (WHERE##_end))
-#define IS_SET(WHAT, WHERE)      ((WORD_V(WHAT, WHERE) >> BIT_I(WHAT, WHERE)) & 1u)
-
-#define REINTERPRET(HOW, WHAT)     ((HOW)(unsigned char *)(WHAT))
-#define PREV_HEAD(WHENCE)          (REINTERPRET(struct head *, (WHENCE)->prev))
-#define NEXT_HEAD(WHENCE)          (REINTERPRET(struct head *, (WHENCE)->next))
-#define PREV_CLIENT(WHENCE)        (REINTERPRET(struct client *, (WHENCE)->prev))
-#define NEXT_CLIENT(WHENCE)        (REINTERPRET(struct client *, (WHENCE)->next))
-#define PREV_INPUT_DEVICE(WHENCE)  (REINTERPRET(struct input_device *, (WHENCE)->prev))
-#define NEXT_INPUT_DEVICE(WHENCE)  (REINTERPRET(struct input_device *, (WHENCE)->next))
-#define PREV_OUTPUT_DEVICE(WHENCE) (REINTERPRET(struct output_device *, (WHENCE)->prev))
-#define NEXT_OUTPUT_DEVICE(WHENCE) (REINTERPRET(struct output_device *, (WHENCE)->next))
-#define HAS_NEXT(WHENCE)           (NEXT_HEAD(WHENCE)->next)
-#define HAS_PREV(WHENCE)           (PREV_HEAD(WHENCE)->prev)
-
+#define REINTERPRET(HOW, WHAT) ((HOW)(unsigned char *)(WHAT))
 #define DISCARD_RESULT(TYPE, CALL) (*&(TYPE){0} = (CALL))
 
-#define EACH_FROM(TYPE, VARIABLEP, START, ITERATORP)\
-	*(ITERATORP) = NEXT_HEAD(START);\
-	(*(ITERATORP))->next ?\
-		(*(VARIABLEP) = REINTERPRET(TYPE, *(ITERATORP)),\
-		 *(ITERATORP) = NEXT_HEAD(*(ITERATORP)),\
-		 1): 0;\
-	(void)0
-#define EACH_CLIENT_FROM(VARIABLEP, START, ITERATORP)\
-	EACH_FROM(struct client *, VARIABLEP, START, ITERATORP)
-#define EACH_INPUT_DEVICE_FROM(VARIABLEP, START, ITERATORP)\
-	EACH_FROM(struct input_device *, VARIABLEP, START, ITERATORP)
-#define EACH_OUTPUT_DEVICE_FROM(VARIABLEP, START, ITERATORP)\
-	EACH_FROM(struct output_device *, VARIABLEP, START, ITERATORP)
-#define EACH_CLIENT(VARIABLEP, ITERATORP)\
-	EACH_CLIENT_FROM(VARIABLEP, &clients_head, ITERATORP)
-#define EACH_INPUT_DEVICE(VARIABLEP, ITERATORP)\
-	EACH_INPUT_DEVICE_FROM(VARIABLEP, &input_devices_head, ITERATORP)
-#define EACH_OUTPUT_DEVICE_IN(VARIABLEP, CLIENT, ITERATORP)\
-	EACH_OUTPUT_DEVICE_FROM(VARIABLEP, &(CLIENT)->output_devices_head, ITERATORP)
+#define IOCTL_NUMBER(V) ((void *)(uintptr_t)(V))
+#define IOCTL_FALSE IOCTL_NUMBER(0)
+#define IOCTL_TRUE  IOCTL_NUMBER(1)
 
-#define INIT_LIST(PREFIX)\
-	do {\
-		(PREFIX##_head)->prev = NULL;\
-		(PREFIX##_head)->next = (PREFIX##_tail);\
-		(PREFIX##_tail)->prev = (PREFIX##_head);\
-		(PREFIX##_tail)->next = NULL;\
-	} while (0)
-
-#define ADD_BEFORE(NODE, ANCHOR)\
-	do {\
-		(NODE)->prev = (ANCHOR)->prev;\
-		(NODE)->next = (ANCHOR);\
-		PREV_HEAD(NODE)->next = (NODE);\
-		(ANCHOR)->prev = (NODE);\
-	} while (0)
-
-#define ADD_AFTER(NODE, ANCHOR)\
-	do {\
-		(NODE)->next = (ANCHOR)->next;\
-		(NODE)->prev = (ANCHOR);\
-		NEXT_HEAD(NODE)->prev = (NODE);\
-		(ANCHOR)->next = (NODE);\
-	} while (0)
-
-#define UNLINK(NODE)\
-	do {\
-		if ((NODE)->prev) {\
-			PREV_HEAD(NODE)->next = (NODE)->next;\
-			NEXT_HEAD(NODE)->prev = (NODE)->prev;\
-		}\
-	} while (0)
+#define SAME_SERIAL_NUMBER(A, B) ((A)->low == (B)->low && (A)->high == (B)->high)
 
 #define BUFFER_SIZE_NEW_DEVICE\
 	(2u * sizeof(uint64_t) + 4u * sizeof(uint16_t) + UINPUT_MAX_NAME_SIZE + 3u +\
@@ -176,6 +94,7 @@ struct head {
 	void *next;
 };
 
+#define CLIENT_INIT ((struct client){.type = CLIENT, .fd = -1})
 struct client {
 	enum file_type type;
 	int fd;
@@ -191,66 +110,70 @@ struct client {
 		enum protocol_status status;
 		union {
 			struct {
-				uint8_t sent;
-			} hostname;
-			struct {
 				unsigned char buffer[BUFFER_SIZE_ACTIVE];
 				struct input_device *new_input_device;
 				uint16_t size;
 				uint16_t sent;
 			} active;
+			struct {
+				uint8_t sent;
+			} hostname;
 		} s;
 	} output_state;
 	struct {
 		enum protocol_status status;
 		union {
 			struct {
-				uint8_t received;
-			} hostname;
-			struct {
 				unsigned char buffer[BUFFER_SIZE_ACTIVE];
 				uint16_t received;
 			} active;
+			struct {
+				uint8_t received;
+			} hostname;
 		} s;
 	} input_state;
 };
 
+#define INPUT_DEVICE_INIT ((struct input_device){.type = INPUT_DEVICE, .fd = -1, .refcount = 1u})
 struct input_device {
 	enum file_type type;
 	int fd;
 	void *prev;
 	void *next;
 	struct serial_number serial_number;
+	const char *path;
+	struct client *client;
+	struct output_device *local_output;
+	size_t refcount;
 	unsigned long int ev_key_active[(size_t)KEY_MAX / BITSOF(unsigned long int) + 1u];
 	unsigned long int ev_led_active[(size_t)LED_MAX / BITSOF(unsigned long int) + 1u];
 	unsigned long int ev_key_have[(size_t)KEY_MAX / BITSOF(unsigned long int) + 1u];
 	unsigned long int ev_rel_have[(size_t)REL_MAX / BITSOF(unsigned long int) + 1u];
 	unsigned long int ev_led_have[(size_t)LED_MAX / BITSOF(unsigned long int) + 1u];
-	size_t refcount;
-	uint8_t dead;
+	struct input_id id;
+	char name[UINPUT_MAX_NAME_SIZE];
 	uint8_t ev_key_end;
 	uint8_t ev_rel_end;
 	uint8_t ev_led_end;
-	struct input_id id;
-	char name[UINPUT_MAX_NAME_SIZE];
-	const char *path;
-	struct client *client;
-	struct output_device *local_output;
+	uint8_t dead;
+	uint8_t report_sent;
 };
 
+#define OUTPUT_DEVICE_INIT ((struct output_device){.type = OUTPUT_DEVICE, .fd = -1})
 struct output_device {
 	enum file_type type;
 	int fd;
 	void *prev;
 	void *next;
 	struct serial_number serial_number;
+	struct client *client;
+	struct input_device *local_input;
 	unsigned long int ev_led_active[(size_t)LED_MAX / BITSOF(unsigned long int) + 1u];
 	unsigned long int ev_led_have[(size_t)LED_MAX / BITSOF(unsigned long int) + 1u];
 	uint8_t ev_led_end;
-	struct client *client;
-	struct input_device *local_input;
 };
 
+#define SERVER_INIT ((struct server){.type = SERVER, .fd = -1})
 struct server {
 	enum file_type type;
 	int fd;
@@ -298,6 +221,7 @@ WUR int send_active_input_device_inputs(struct input_device *dev, int as_release
 WUR int sync_input_device_output(struct input_device *dev);
 WUR int input_event(struct input_device *dev, const struct input_event *ev);
 WUR uint16_t format_input_device(unsigned char *buf, const struct input_device *dev);
+WUR int parse_input_event(struct serial_number *serial_number_out, struct input_event *ev_out, const unsigned char **msgp, size_t *msglenp);
 WUR int input_event_checked(struct input_device *dev, const struct input_event *ev);
 
 
@@ -310,6 +234,7 @@ void close_output_device(struct output_device *dev);
 WUR int read_output_device(struct output_device *dev);
 WUR int sync_output_device(struct output_device *dev);
 WUR int output_event(struct output_device *dev, const struct input_event *ev);
+WUR int send_led_state(const struct output_device *dev, struct client *clt);
 
 
 /* protocol.c */
@@ -337,6 +262,8 @@ void read_server(struct server *srv);
 void clean_text(char *text);
 WUR PURE int is_text_clean(const char *text);
 WUR int parse_port(uint16_t *port_out, const char *s);
+WUR int atomic_write(int fd, const void *msg, size_t len, const char *fname);
+WUR int atomic_read(int fd, void *msg, size_t len, const char *fname);
 #ifdef TRACING_ENABLED
 const char *event_to_string(const struct input_event *ev);
 #endif

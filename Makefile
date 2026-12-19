@@ -13,7 +13,10 @@ OBJ =\
 	util.o
 
 HDR =\
-	common.h
+	common.h\
+	bitset.h\
+	debug.h\
+	list.h
 
 
 ALL_CPPFLAGS = $(CPPFLAGS) $(FUZZED_CPPFLAGS)
@@ -32,13 +35,13 @@ kvmd: $(OBJ)
 
 install: kvmd
 	mkdir -p -- "$(DESTDIR)$(PREFIX)/bin"
-	mkdir -p -- "$(DESTDIR)$(MANPREFIX)/man1/"
+	mkdir -p -- "$(DESTDIR)$(MANPREFIX)/man8/"
 	cp -- kvmd "$(DESTDIR)$(PREFIX)/bin/"
-	cp -- kvmd.1 "$(DESTDIR)$(MANPREFIX)/man1/"
+	cp -- kvmd.8 "$(DESTDIR)$(MANPREFIX)/man8/"
 
 uninstall:
 	-rm -f -- "$(DESTDIR)$(PREFIX)/bin/kvmd"
-	-rm -f -- "$(DESTDIR)$(MANPREFIX)/man1/kvmd.1"
+	-rm -f -- "$(DESTDIR)$(MANPREFIX)/man8/kvmd.8"
 
 clean:
 	-rm -f -- *.o *.a *.lo *.su *.so *.so.* *.gch

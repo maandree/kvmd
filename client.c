@@ -5,15 +5,15 @@
 WUR static int
 device_removed(struct client *clt, const unsigned char *msg, size_t msglen)
 {
-	struct serial_number sn;
+	struct serial_number serial_number;
 	struct head *iterator;
 	struct output_device *dev;
 
-	if (parse_serial_number(&sn, &msg, &msglen) || msglen)
+	if (parse_serial_number(&serial_number, &msg, &msglen) || msglen)
 		return -1;
 
 	for (EACH_OUTPUT_DEVICE_IN(&dev, clt, &iterator))
-		if (dev->serial_number.low == sn.low && dev->serial_number.high == sn.high)
+		if (SAME_SERIAL_NUMBER(&dev->serial_number, &serial_number))
 			close_output_device(dev);
 
 	return 0;
@@ -21,42 +21,25 @@ device_removed(struct client *clt, const unsigned char *msg, size_t msglen)
 
 
 WUR static int
-input_event_received(struct client *clt, const unsigned char *msg, size_t msglen)
+parse_input_event_message(struct serial_number *serial_number_out, struct input_event *ev_out, const unsigned char *msg, size_t msglen)
 {
-	static struct input_event ev;
-	uint32_t u32[4];
-	uint16_t u16[2];
-	uint64_t high, low;
+	if (parse_input_event(serial_number_out, ev_out, &msg, &msglen) || msglen)
+		return -1;
+	return 0;
+}
+
+
+WUR static int
+input_event_received(struct client *clt, struct serial_number *serial_number, struct input_event *ev)
+{
 	struct head *iterator;
 	struct output_device *odev;
 	struct input_device *idev;
 	int first;
 
-	if (msglen != BUFFER_SIZE_INPUT_EVENT)
-		return -1;
-
-	memcpy(u32, msg, 4u * sizeof(*u32));
-	msg = &msg[4u * sizeof(*u32)];
-	u32[0] = ntohl(u32[0]);
-	u32[1] = ntohl(u32[1]);
-	u32[2] = ntohl(u32[2]);
-	u32[3] = ntohl(u32[3]);
-	high = ((uint64_t)u32[0] << 32) | (uint64_t)u32[1];
-	low = ((uint64_t)u32[2] << 32) | (uint64_t)u32[3];
-
-	memcpy(u16, msg, 2u * sizeof(*u16));
-	msg = &msg[2u * sizeof(*u16)];
-	ev.type = ntohs(u16[0]);
-	ev.code = ntohs(u16[1]);
-
-	memcpy(u32, msg, 1u * sizeof(*u32));
-	msg = &msg[1u * sizeof(*u32)];
-	u32[0] = ntohl(u32[0]);
-	ev.value = (int32_t)u32[0];
-
 	for (first = 1, EACH_OUTPUT_DEVICE_IN(&odev, clt, &iterator), first = 0) {
-		if (odev->serial_number.low == low && odev->serial_number.high == high) {
-			if (output_event(odev, &ev)) {
+		if (SAME_SERIAL_NUMBER(&odev->serial_number, serial_number)) {
+			if (output_event(odev, ev)) {
 				close_output_device(odev);
 			} else if (!first) {
 				UNLINK(odev);
@@ -67,10 +50,10 @@ input_event_received(struct client *clt, const unsigned char *msg, size_t msglen
 	}
 
 	for (EACH_INPUT_DEVICE(&idev, &iterator)) {
-		if (idev->serial_number.low == low && idev->serial_number.high == high) {
+		if (SAME_SERIAL_NUMBER(&idev->serial_number, serial_number)) {
 			if (!idev->dead && idev->client != clt)
 				break;
-			return input_event(idev, &ev);
+			return input_event(idev, ev);
 		}
 	}
 
@@ -88,49 +71,14 @@ parse_led_state_request(struct serial_number *serial_number_out, const unsigned 
 
 
 WUR static int
-send_led_state(struct client *clt, const struct output_device *dev)
-{
-	struct input_event ev = {.type = EV_LED};
-	size_t i, j, code;
-	int any = 0;
-
-	for (i = 0u; i < dev->ev_led_end; i++) {
-		if (!dev->ev_led_have[i])
-			continue;
-		for (j = 0u; j < BITSOF(*dev->ev_led_have); j++) {
-			if (!((dev->ev_led_have[i] >> j) & 1u))
-				continue;
-			code = i * BITSOF(*dev->ev_led_have) + j;
-			ev.code = (uint16_t)code;
-			ev.value = (int32_t)((dev->ev_led_active[i] >> j) & 1u);
-			if (send_input_event(clt, &dev->serial_number, &ev, 1, 1))
-				return -1;
-			any = 1;
-		}
-	}
-
-	if (any) {
-		ev.type = EV_SYN;
-		ev.code = SYN_REPORT;
-		ev.value = 0;
-		if (send_input_event(clt, &dev->serial_number, &ev, 0, 0))
-			return -1;
-	}
-
-	return 0;
-}
-
-
-WUR static int
 led_state_requested(struct client *clt, const struct serial_number *serial_number)
 {
 	struct head *iterator;
 	struct output_device *dev;
 
 	for (EACH_OUTPUT_DEVICE_IN(&dev, clt, &iterator))
-		if (dev->serial_number.low == serial_number->low &&
-		    dev->serial_number.high == serial_number->high)
-			return send_led_state(clt, dev);
+		if (SAME_SERIAL_NUMBER(&dev->serial_number, serial_number))
+			return send_led_state(dev, clt);
 
 	return 0;
 }
@@ -151,18 +99,12 @@ add_client(int fd)
 		return -1;
 	}
 
-	clt = ecalloc(1u, sizeof(*clt));
-
-	clt->type = CLIENT;
-	clt->fd = fd;
-	clt->prev = NULL;
-	clt->next = NULL;
-	clt->output_polling = 1;
-
+	clt = emalloc(sizeof(*clt));
+	*clt = CLIENT_INIT;
 	INIT_LIST(&clt->output_devices);
+	clt->fd = fd;
 
-	clt->messages_head = NULL;
-	clt->messages_tail = NULL;
+	clt->output_polling = 1;
 
 	ev.events = EPOLLIN | EPOLLOUT;
 	ev.data.ptr = clt;
@@ -339,6 +281,7 @@ read_client(struct client *clt)
 {
 	struct input_device_info devinfo;
 	struct serial_number serial_number;
+	struct input_event input_event;
 	uint16_t msglen;
 	ssize_t r;
 
@@ -385,8 +328,10 @@ again:
 				goto protocol_error;
 			break;
 		case INPUT_EVENT:
-			if (input_event_received(clt, &clt->input_state.s.active.buffer[3u], (size_t)msglen))
+			if (parse_input_event_message(&serial_number, &input_event, &clt->input_state.s.active.buffer[3u], (size_t)msglen))
 				goto protocol_error;
+			if (input_event_received(clt, &serial_number, &input_event))
+				return -1;
 			break;
 		case LED_STATE_REQUEST:
 			if (parse_led_state_request(&serial_number, &clt->input_state.s.active.buffer[3u], (size_t)msglen))

@@ -9,9 +9,9 @@ open_server(uint16_t port)
 	struct sockaddr_in addr;
 	struct server *srv;
 
-	srv = ecalloc(1u, sizeof(*srv));
+	srv = emalloc(sizeof(*srv));
+	*srv = SERVER_INIT;
 
-	srv->type = SERVER;
 	srv->port = port;
 
 	srv->fd = socket(PF_INET, SOCK_STREAM, 0);

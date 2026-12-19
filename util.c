@@ -41,6 +41,46 @@ parse_port(uint16_t *port_out, const char *s)
 }
 
 
+int
+atomic_write(int fd, const void *msg, size_t len, const char *fname)
+{
+	ssize_t r;
+again:
+	r = write(fd, msg, len);
+	if (r < 0) {
+		if (errno == EINTR)
+			goto again;
+		weprintf("write %s:", fname);
+	} else if ((size_t)r != len) {
+		weprintf("write %s: write truncated", fname);
+	} else {
+		return 0;
+	}
+	return -1;
+}
+
+
+int
+atomic_read(int fd, void *msg, size_t len, const char *fname)
+{
+	ssize_t r;
+again:
+	r = read(fd, msg, len);
+	if (r <= 0) {
+		if (!r)
+			errno = ENODEV;
+		else if (errno == EINTR)
+			goto again;
+		weprintf("read %s:", fname);
+	} else if ((size_t)r != len) {
+		weprintf("read %s: read truncated", fname);
+	} else {
+		return 0;
+	}
+	return -1;
+}
+
+
 #ifdef TRACING_ENABLED
 const char *
 event_to_string(const struct input_event *ev)

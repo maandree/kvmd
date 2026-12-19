@@ -1,30 +1,39 @@
 Bugs:
 	LEDs take some attempts before they start behaving correctly.
+	LEDs being sent from an inactive machine are not ignored.
 
 Important:
 	Add daemonisation.
-	Add man page.
+	Add man page (section 8).
 	Add configuration support.
 	Add reexec support.
 	Add support for adding devices online.
 	Add support for EV_ABS.
 	Defer grab until all keys are released.
-	Suppress SYN_REPORT being send without any other event in front of it.
+	Add kvmctl(8).
 
 Fairly important:
 	Add support for multi-touch.
 	Add support for force-feedback.
 	Accumulate EV_REL events that cannot be sent because client is blocking.
 	Add support for authentication.
+	Add support for running from initram.
+	Add tolerance for a device being disconnected for a short while,
+	 without it affecting the virtual device's state, but sync sttate
+	 when the device is reconnected
 
 Less important:
-	Deduplicate code.
+	Add support for device mode (turn e.g. a Raspberry Pi into a physical, software-defined, network-based KVM-switch).
 	Add support for generic USB devices.
 	Add support for audio input devices.
 	Add support for audio output devices.
 	Add support for authorisation.
+	Add support for EV_SW.
+	Add support for EV_PWR.
+	Add support for EV_MSC.
 	Add support for SYN_CONFIG (EV_SYN event).
 	Add encryption.
+	Add support for EV_REL scaling based on both combination of input device and client.
 
 Would be really nice, but probably difficult:
 	Add support for video output devices.

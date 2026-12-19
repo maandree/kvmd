@@ -190,6 +190,28 @@ format_input_event(unsigned char *buf, const struct serial_number *serial_number
 
 
 int
+parse_input_event(struct serial_number *serial_number_out, struct input_event *ev_out, const unsigned char **msgp, size_t *msglenp)
+{
+	uint32_t u32[1];
+	uint16_t u16[2];
+
+	memset(ev_out, 0, sizeof(*ev_out));
+	if (parse_serial_number(serial_number_out, msgp, msglenp))
+		return -1;
+
+	READ(u16, 2u * sizeof(*u16));
+	ev_out->code = ntohs(u16[1]);
+	ev_out->type = ntohs(u16[0]);
+
+	READ(u32, 1u * sizeof(*u32));
+	u32[0] = ntohl(u32[0]);
+	ev_out->value = (int32_t)u32[0];
+
+	return 0;
+}
+
+
+int
 send_input_event(struct client *client, const struct serial_number *serial_number, const struct input_event *ev,
                  int have_more, int expect_more)
 {
@@ -213,7 +235,8 @@ send_input_event(struct client *client, const struct serial_number *serial_numbe
 }
 
 
-int send_led_state_request(struct client *client, const struct serial_number *serial_number, int have_more, int expect_more)
+int
+send_led_state_request(struct client *client, const struct serial_number *serial_number, int have_more, int expect_more)
 {
 	unsigned char *msg;
 	uint16_t u16;
