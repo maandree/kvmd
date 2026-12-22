@@ -6,15 +6,19 @@ WUR static int
 is_switch_trigger(struct input_device *dev, uint16_t keycode)
 {
 	switch (keycode) {
-	case 29u: /* hyper */
-	case 125u: /* super */
-	case 56u: /* meta */
+	case 29u: /* lctrl */
+	case 125u: /* lmeta */
+	case 56u: /* lalt */
 	case 57u: /* space */
+	case 122u: /* left of space on KS106 (hangeul) */
+	case 94u: /* left of space on JIS109 (muhenkan) */
 		return IS_IN_RANGE(125u, dev->ev_key) &&
 		       IS_SET(29u,  dev->ev_key_active) +
 		       IS_SET(125u, dev->ev_key_active) +
 		       IS_SET(56u,  dev->ev_key_active) +
-		       IS_SET(57u,  dev->ev_key_active) >= 3;
+		       (IS_SET(57u,  dev->ev_key_active) ||
+		        IS_SET(122u, dev->ev_key_active) ||
+		        IS_SET(94u,  dev->ev_key_active)) >= 3;
 	default:
 		return 0;
 	}
