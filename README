@@ -14,7 +14,7 @@ DESCRIPTION
 	you cycle your machines devices between your machine and the
 	remote machine.
 
-	kvmd works directly with the OS kernel and the cycle-keycombine
+	kvmd works directly with the OS kernel and the cycle-keycombination
 	is based on keycodes, not what they are mapped to in your keyboard
 	layout.
 
